@@ -15,8 +15,9 @@ parser = argparse.ArgumentParser(description=__doc__)
 scenarios = parser.add_mutually_exclusive_group()
 scenarios.add_argument('--brave-only', action='store_true', help='Run only the isolated Brave hover regression')
 scenarios.add_argument('--migration-only', action='store_true', help='Run the legacy UUID migration in an isolated Shell')
+scenarios.add_argument('--startup-only', action='store_true', help='Run activation while Shell is still importing the extension')
 options = parser.parse_args()
-scenario = 'uuidMigration-smoke.js' if options.migration_only else 'brave-smoke.js' if options.brave_only else 'shell-smoke.js'
+scenario = 'startup-smoke.js' if options.startup_only else 'uuidMigration-smoke.js' if options.migration_only else 'brave-smoke.js' if options.brave_only else 'shell-smoke.js'
 subprocess.run(['python3', str(root / 'scripts/manage.py'), 'build'], check=True)
 with tempfile.TemporaryDirectory(prefix='winubun-runtime-') as runtime:
     metadata = json.loads((root / 'metadata.json').read_text())
@@ -36,6 +37,18 @@ with tempfile.TemporaryDirectory(prefix='winubun-runtime-') as runtime:
                         version=24 if legacy_uuid == 'tidy@hnode.dev' else 23)).encode()
                 legacy.writestr(name, contents)
         archive = legacy_archive
+    if options.startup_only:
+        # Delay only the test copy so the login helper observes Shell's real
+        # temporary ERROR state while an extension module is being imported.
+        startup_archive = Path(runtime) / 'startup.shell-extension.zip'
+        with zipfile.ZipFile(archive) as source, zipfile.ZipFile(startup_archive, 'w', zipfile.ZIP_DEFLATED) as startup:
+            for name in source.namelist():
+                contents = source.read(name)
+                if name == 'extension.js':
+                    contents = contents.replace(b'export default class Tidy',
+                        b'await new Promise(resolve => GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 2500, resolve));\n\nexport default class Tidy')
+                startup.writestr(name, contents)
+        archive = startup_archive
     env = dict(os.environ, XDG_RUNTIME_DIR=runtime, XDG_STATE_HOME=f'{runtime}/state', NO_AT_BRIDGE='1',
         GNOME_SHELL_SESSION_MODE='user', XDG_CURRENT_DESKTOP='GNOME',
         SHELL_BACKGROUND_IMAGE='/usr/share/backgrounds/ubuntu-default-greyscale-wallpaper.png')

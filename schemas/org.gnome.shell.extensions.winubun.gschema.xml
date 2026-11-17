@@ -16,6 +16,7 @@
     <key name="picker-size-version" type="i"><default>0</default><summary>Picker size preference migration version</summary></key>
     <key name="auto-picker-scale" type="b"><default>true</default><summary>Automatically adapt picker size to each monitor</summary></key>
     <key name="overview-picker-scale" type="i"><range min="50" max="200"/><default>100</default><summary>Overview picker size relative to the normal picker; 100 percent means equal sizes</summary></key>
+    <key name="layout-customization" type="s"><default>'{"enabled":false,"mode":"all","count":6,"selected":["halves","wide","focus","thirds","wide-center","quarters"],"custom":[],"monitors":{}}'</default><summary>Optional picker layouts, monitor counts and custom grid layouts; disabled by default</summary></key>
     <key name="settings-backup" type="s"><default>'[]'</default><summary>Recovery journal for temporarily overridden desktop settings</summary></key>
     <key name="snap-left" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;Left']</default></key>
     <key name="snap-right" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;Right']</default></key>

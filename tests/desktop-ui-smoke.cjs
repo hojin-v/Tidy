@@ -55,6 +55,16 @@ app.whenReady().then(async () => {
     await js("document.querySelector('input[type=number]').value = 12; document.querySelector('.buttons button').click()");
     await waitFor(() => saved?.gap === 12);
     assert.equal(saved.gap, 12);
+    await js("document.querySelector('[data-layout-enabled]').click(); document.querySelector('[data-create-layout]').click()");
+    await waitFor(() => js("document.querySelector('dialog[open]') !== null"));
+    await js("document.querySelector('[data-layout-name]').value = 'Chromium grid'; document.querySelector('[data-fill-grid]').click(); document.querySelector('[data-save-layout]').click()");
+    await waitFor(() => js("document.querySelector('dialog') === null"));
+    await js("document.querySelector('.buttons button').click()");
+    await waitFor(() => saved?.layoutConfig?.custom.length === 1);
+    assert.equal(saved.layoutConfig.enabled, true);
+    assert.equal(saved.layoutConfig.custom[0].name, 'Chromium grid');
+    assert.equal(saved.layoutConfig.custom[0].regions.length, 6);
+    console.log('PASS: real Chromium grid editor saves user layouts separately from the original defaults');
     await js("document.querySelector('.shortcut').value = 'invalid'; document.querySelector('.buttons button').click()");
     await waitFor(() => js("document.querySelector('.message')?.textContent.includes('Invalid shortcut')"));
     assert.match(await js("document.querySelector('.message').textContent"), /Invalid shortcut/);

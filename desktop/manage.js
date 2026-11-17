@@ -132,7 +132,7 @@ export function desktopCommand(command, {platform = process.platform, env = proc
             const desktopSource = join(packageRoot, 'desktop');
             cpSync(desktopSource, join(appRoot, 'desktop'), {recursive: true,
                 filter: path => !relative(desktopSource, path).split(sep).includes('node_modules')});
-            for (const name of ['layouts.js', 'i18nCore.js', 'translations.json'])
+            for (const name of ['layouts.js', 'layoutConfig.js', 'i18nCore.js', 'translations.json'])
                 cpSync(join(packageRoot, 'lib', name), join(appRoot, 'lib', name));
             for (const name of ['LICENSE', 'NOTICE']) cpSync(join(packageRoot, name), join(appRoot, name));
             const version = readJSON(join(packageRoot, 'package.json')).version;

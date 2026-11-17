@@ -58,7 +58,7 @@ try {
     assert.equal(packaged.scripts.postinstall, undefined);
     assert.equal(packaged.scripts.preinstall, undefined);
     for (const name of ['bin/tidy.js', 'LICENSE', 'NOTICE', 'README.md', 'docs/README.en.md',
-        'scripts/manage.py', 'lib/translations.json', 'lib/layouts.js', 'desktop/main.js', 'desktop/core.js',
+        'scripts/manage.py', 'lib/translations.json', 'lib/layouts.js', 'lib/layoutConfig.js', 'desktop/main.js', 'desktop/core.js',
         'desktop/manage.js', 'desktop/native-bridge.js', 'desktop/preload.cjs', 'desktop/index.html', 'desktop/renderer.js',
         'desktop/style.css', 'desktop/package.json', 'desktop/package-lock.json',
         'desktop/native/macos.swift', 'docs/MACOS.md', 'dist/tidy@hnode.shell-extension.zip'])

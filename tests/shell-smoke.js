@@ -18,6 +18,7 @@ import {testOverviewTransition} from './overviewTransition-smoke.js';
 import {testPickerVisual} from './pickerVisual-smoke.js';
 import {testAssistPicker} from './assistPicker-smoke.js';
 import {testMaximizeHover} from './maximizeHover-smoke.js';
+import {testCustomLayouts} from './customLayouts-smoke.js';
 import {testBraveHover} from './braveHover-smoke.js';
 import {_} from '../lib/i18n.js';
 
@@ -506,20 +507,49 @@ export async function run() {
     await Scripting.sleep(320);
     assert(!extension._palette.actor.visible && nearRect(window.get_frame_rect(), dropped),
         'releasing over blank space cancels and closes the panel without changing the window');
+    position = [dragArea.x + dragArea.width / 2, dragArea.y + 48, 256];
+    global.display.emit('grab-op-begin', window, Meta.GrabOp.MOVING);
+    await Scripting.sleep(500);
+    assert(extension._palette.isOpen, 'top-center drag opens the picker below the maximize edge');
+    const pickerY = extension._palette.actor.y;
+    const dragMonitor = Main.layoutManager.monitors[extension._drag.monitor];
+    position = [position[0], dragMonitor.y + 2, 256];
+    await Scripting.sleep(100);
+    assert(extension._palette.isOpen && extension._palette.actor.visible && !extension._palette.hint.visible &&
+        extension._palette.actor.y === pickerY && extension._palette.actor.translation_y === 0 &&
+        extension._drag?.selected?.zone === 'maximize' && !extension._palette._selected &&
+        !extension._tiler._animations._running.get(window)?.shrinking && extension._palette.preview.visible,
+        'moving to the top gap selects maximize while the picker stays fully open in the same position');
+    position = [dropX + dropWidth / 2, dropY + dropHeight / 2, 256];
+    await Scripting.sleep(100);
+    assert(extension._palette.isOpen && extension._palette.actor.translation_y === 0 &&
+        !extension._palette.actor.get_transition('translation-y') && extension._drag?.selected?.zone === 'top-left',
+        'returning from the top gap selects a cell without closing or reopening the picker');
+    position = [dragArea.x + dragArea.width / 2, dragMonitor.y + 2, 256];
+    await Scripting.sleep(100);
+    position = [position[0], position[1], 0];
+    global.display.emit('grab-op-end', window, Meta.GrabOp.MOVING);
+    await Scripting.sleep(400);
+    assert(!extension._drag && window.maximized_horizontally && window.maximized_vertically,
+        'releasing at the top edge above the picker maximizes the window');
     for (const [zone, px, py] of [
+        ['maximize', dragArea.x + dragArea.width / 2, dragMonitor.y + 2],
         ['maximize', dragArea.x + 64, dragArea.y + 2],
         ['left', dragArea.x + 2, dragArea.y + dragArea.height / 2],
         ['right', dragArea.x + dragArea.width - 2, dragArea.y + dragArea.height / 2],
     ]) {
         position = [px, py, 256];
         global.display.emit('grab-op-begin', window, Meta.GrabOp.MOVING);
-        await Scripting.sleep(100);
-        assert(!extension._palette.actor.visible && extension._drag?.selected?.zone === zone,
-            `${zone} edge selects directly without opening the layout menu`);
+        const centralTop = zone === 'maximize' && px === dragArea.x + dragArea.width / 2;
+        await Scripting.sleep(centralTop ? 500 : 100);
+        assert(extension._drag?.selected?.zone === zone &&
+            (centralTop ? extension._palette.isOpen && extension._palette.actor.translation_y === 0 : !extension._palette.actor.visible),
+            centralTop ? 'dragging directly to the central top edge opens the picker and keeps maximize selected' :
+                `${zone} edge outside the picker activation area selects directly without opening the menu`);
         global.display.emit('grab-op-end', window, Meta.GrabOp.MOVING);
         await Scripting.sleep(250);
         if (zone === 'maximize')
-            assert(window.maximized_horizontally && window.maximized_vertically, 'noncentral top edge maximizes the window');
+            assert(window.maximized_horizontally && window.maximized_vertically, 'top edge maximizes the window');
         else
             assert(Math.abs(window.get_frame_rect().width - Math.round(dragArea.width / 2) + 8) <= 2,
                 `${zone} edge drop tiles half the monitor`);
@@ -573,6 +603,7 @@ export async function run() {
     assert(!extension._dialog && !extension._assist, 'new action cancels pending assist');
     extension._settings.set_boolean('snap-assist', false);
     await testAssistPicker(extension, windows, assert, press);
+    await testCustomLayouts(extension, window, assert);
     // Exercise a timer in flight, a drag poll, and a modal during shutdown.
     extension._beginDrag(window);
     extension._later(() => { throw new Error('timer leaked after disable'); }, 600);

@@ -1,8 +1,9 @@
-import {ACTIONS, directionalMonitor, zoneRect, ZONES} from '../lib/layouts.js';
+import {ACTIONS, directionalMonitor, zoneParts, zoneRect} from '../lib/layouts.js';
+import {defaultLayoutConfig, validateLayoutConfig} from '../lib/layoutConfig.js';
 
 export function defaultSettings() {
     const keys = {Left: 'Left', Right: 'Right', Up: 'Up', Down: 'Down', Return: 'Enter', space: 'Space'};
-    return {gap: 8, dragPicker: true, edgeSnap: true, openAtLogin: true,
+    return {gap: 8, dragPicker: true, edgeSnap: true, openAtLogin: true, layoutConfig: defaultLayoutConfig(),
         shortcuts: Object.fromEntries(ACTIONS.map(([id, , , accelerator]) => {
             const key = accelerator.replace('<Super><Alt>', '');
             return [id, `Control+Alt+${keys[key] ?? key.toUpperCase()}`];
@@ -26,7 +27,8 @@ export function validateSettings(value) {
     const enabled = Object.values(shortcuts).filter(Boolean).map(key => key.toLowerCase());
     if (new Set(enabled).size !== enabled.length) throw new Error('Shortcuts must be unique.');
     return {gap: value.gap, dragPicker: value.dragPicker, edgeSnap: value.edgeSnap,
-        openAtLogin: value.openAtLogin, shortcuts};
+        openAtLogin: value.openAtLogin, shortcuts,
+        layoutConfig: value.layoutConfig === undefined ? defaultLayoutConfig() : validateLayoutConfig(value.layoutConfig)};
 }
 
 export function sameRect(a, b, tolerance = 3) {
@@ -75,7 +77,7 @@ export class TilingController {
                 zone = {left: 'right', right: 'left', top: 'bottom', bottom: 'top'}[action];
             }
         }
-        if (!Object.hasOwn(ZONES, zone)) throw new Error('Unknown layout.');
+        if (!zoneParts(zone)) throw new Error('Unknown layout.');
         const area = monitors[monitor].workArea ?? monitors[monitor];
         return {window, rect: zoneRect(area, zone, zone === 'maximize' ? 0 : gap), zone, key,
             restore: previous?.zone === 'maximize' ? previous.restore : window.rect};

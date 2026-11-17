@@ -183,6 +183,59 @@ class UpdateTests(unittest.TestCase):
                 manage.activate()
         enabled.assert_not_called()
 
+    def test_login_waits_for_import_before_changing_enabled_settings(self):
+        manage.DEST.mkdir()
+        (manage.DEST / 'metadata.json').write_text(json.dumps(self.metadata))
+        manage.schedule_update(2)
+        states = iter([{}, {'version': 2, 'state': 3, 'error': ''},
+            {'version': 2, 'state': 3, 'error': ''}, {'version': 2},
+            {'version': 2, 'state': 2}, {'state': 8}, {'state': 1}])
+        current = {}
+
+        def info():
+            nonlocal current
+            current = next(states)
+            return current
+
+        def enable(uuid, value):
+            self.assertEqual((uuid, value), (manage.UUID, True))
+            self.assertEqual(current['state'], 2, 'activation must wait for import to complete')
+
+        with patch.object(manage, 'extension_info', side_effect=info), \
+             patch.object(manage, 'enabled_extensions', return_value=set()), \
+             patch.object(manage, 'set_enabled', side_effect=enable) as enabled, \
+             patch.object(manage.time, 'sleep'):
+            manage.apply_update()
+        enabled.assert_called_once_with(manage.UUID, True)
+        self.assertFalse((manage.STATE / 'pending-update.json').exists())
+        self.assertFalse(manage.AUTOSTART.exists())
+
+    def test_import_timeout_preserves_pending_update_without_toggling_extensions(self):
+        manage.DEST.mkdir()
+        (manage.DEST / 'metadata.json').write_text(json.dumps(self.metadata))
+        manage.schedule_update(2)
+        with patch.object(manage, 'extension_info', return_value={'version': 2, 'state': 3, 'error': ''}), \
+             patch.object(manage, 'set_enabled') as enabled, \
+             patch.object(manage, 'restore_competitors') as restore, \
+             patch.object(manage.time, 'sleep'):
+            with self.assertRaisesRegex(RuntimeError, 'transition timed out'):
+                manage.apply_update()
+        enabled.assert_not_called()
+        restore.assert_not_called()
+        self.assertTrue(manage.AUTOSTART.exists())
+        self.assertEqual(json.loads((manage.STATE / 'pending-update.json').read_text())['version'], 2)
+
+    def test_real_import_errors_are_reported_without_waiting_or_enabling(self):
+        manage.DEST.mkdir()
+        (manage.DEST / 'metadata.json').write_text(json.dumps(self.metadata))
+        with patch.object(manage, 'extension_info', return_value={'version': 2, 'state': 3, 'error': 'broken module'}), \
+             patch.object(manage, 'set_enabled') as enabled, \
+             patch.object(manage.time, 'sleep') as sleep:
+            with self.assertRaisesRegex(RuntimeError, 'broken module'):
+                manage.activate()
+        enabled.assert_not_called()
+        sleep.assert_not_called()
+
     def test_success_clears_only_the_pending_update_files(self):
         manage.schedule_update(2)
         preserved = manage.STATE / 'handover.json'

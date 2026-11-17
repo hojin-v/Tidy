@@ -9,7 +9,7 @@ Adw.init();
 Gtk.init();
 const settings = new Gio.Settings({schema_id: 'org.gnome.shell.extensions.winubun'});
 const window = new Adw.PreferencesWindow();
-populatePreferences(window, settings);
+const {layoutPreferences} = populatePreferences(window, settings);
 
 function assert(condition, message) {
     if (!condition)
@@ -36,6 +36,33 @@ assert(valid && key === Gdk.KEY_b && mask === mods, 'custom key combination is p
 capture = captureShortcut(window, settings, 'snap-left', 'Left half / left monitor');
 capture.controller.emit('key-pressed', Gdk.KEY_BackSpace, 0, 0);
 assert(settings.get_strv('snap-left').length === 0, 'Backspace disables shortcut');
+assert(!JSON.parse(settings.get_string('layout-customization')).enabled,
+    'layout customization defaults off without changing the original picker');
+layoutPreferences.enabled.active = true;
+layoutPreferences.mode.selected = 1;
+layoutPreferences.count.value = 3;
+assert(JSON.parse(settings.get_string('layout-customization')).count === 3,
+    'GTK controls persist opt-in customization and manual counts');
+const editor = layoutPreferences.edit(null);
+editor.name.text = 'GTK grid'; editor.columns.value = 4; editor.rows.value = 2;
+await new Promise(resolve => GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 150, resolve));
+const width = editor.drawing.get_width(), height = editor.drawing.get_height();
+assert(width > 10 && height > 10, 'the GTK grid editor is rendered and allocated');
+editor.drag.emit('drag-begin', 1, 1);
+editor.drag.emit('drag-update', width / 2 - 3, height - 3);
+editor.drag.emit('drag-end', width / 2 - 3, height - 3);
+editor.addRegion([2, 0, 2, 1]); editor.addRegion([2, 1, 2, 1]);
+editor.addRegion([0, 0, 1, 1]);
+assert(editor.regions.length === 3 && editor.message.label === _('Regions cannot overlap.'),
+    'GTK grid dragging creates regions and rejects overlaps in the selected language');
+editor.save.emit('clicked');
+const savedGrid = JSON.parse(settings.get_string('layout-customization'));
+assert(savedGrid.custom.length === 1 && savedGrid.custom[0].regions[0].join(',') === '0,0,2,2' &&
+    savedGrid.selected.includes(savedGrid.custom[0].id), 'saving the GTK grid persists its geometry and adds it to the picker list');
+layoutPreferences.commit(next => { next.enabled = false; });
+assert(!JSON.parse(settings.get_string('layout-customization')).enabled &&
+    JSON.parse(settings.get_string('layout-customization')).custom.length === 1,
+    'turning customization off keeps user layouts for later');
 window.close();
 window.destroy();
 print('TIDY PREFERENCES SMOKE PASSED');

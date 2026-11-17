@@ -24,6 +24,7 @@ export async function testEdgePreview(extension, window, assert) {
                     ['left', geometry.x + 2, area.y + area.height / 2],
                     ['right', geometry.x + geometry.width - 2, area.y + area.height / 2],
                     ['maximize', area.x + 48, area.y + 2],
+                    ['maximize', area.x + area.width / 2, geometry.y + 2],
                 ];
                 let hidden = 0;
                 const visibility = palette.preview.connect('notify::visible', () => {
@@ -46,6 +47,9 @@ export async function testEdgePreview(extension, window, assert) {
                         assert(palette.preview.opacity === 255 && extension._drag?.selected?.zone === zone &&
                             ['x', 'y', 'width', 'height'].every(key => Math.abs(palette.preview[key] - target[key]) < 1),
                             `${zone} preview remains continuously visible and reaches its final bounds and opacity (monitor ${monitor}, picker ${enabled})`);
+                        if (x === area.x + area.width / 2 && y === geometry.y + 2)
+                            assert(palette.isOpen === enabled && (!enabled || palette.actor.translation_y === 0),
+                                `central top edge keeps the picker fully open when enabled (monitor ${monitor}, picker ${enabled})`);
                     }
                     if (enabled && monitor === 0 && GLib.getenv('TIDY_CAPTURE_EDGE_PREVIEW') === '1') {
                         pointer = [samples[0][1], samples[0][2], Clutter.ModifierType.BUTTON1_MASK];

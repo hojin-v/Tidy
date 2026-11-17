@@ -9,7 +9,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
-import {ACTIONS, companionZones, dragIntent, monitorAt, zoneRect} from './lib/layouts.js';
+import {ACTIONS, companionZones, dragIntent, inPickerTrigger, monitorAt, zoneRect} from './lib/layouts.js';
 import {SettingsLease} from './lib/overrides.js';
 import {canTile, WindowTiler} from './lib/windowManager.js';
 import {DragPalette, LayoutDialog} from './lib/ui.js';
@@ -20,6 +20,7 @@ import {OverviewDrag} from './lib/overviewDrag.js';
 import {DisplayConfig} from './lib/displayConfig.js';
 import {migratePickerSize} from './lib/pickerGeometry.js';
 import {MaximizeHover} from './lib/maximizeHover.js';
+import {pickerLayouts, readLayoutConfig} from './lib/layoutConfig.js';
 
 export default class Tidy extends Extension {
     openPreferences() {
@@ -31,6 +32,7 @@ export default class Tidy extends Extension {
         // processed. Never replace resources belonging to an active instance.
         if (this._settings || Main.extensionManager.lookup(this.uuid)?.enabled === false) return;
         this._settings = this.getSettings();
+        this._layoutConfig = readLayoutConfig(this._settings.get_string('layout-customization'));
         migratePickerSize(this._settings);
         this._interactionSerial = 0;
         this._sources = new Set();
@@ -54,7 +56,7 @@ export default class Tidy extends Extension {
                 const area = Main.layoutManager.getWorkAreaForMonitor(this._superPicker.monitor);
                 this._palette.showPreview(zoneRect(area, target.zone, target.zone === 'maximize' ? 0 : this._settings.get_int('window-gap')));
             } else this._palette.hidePreview();
-        });
+        }, {layoutsFor: monitor => this._layoutsFor(monitor)});
         this._hoverPalette = new DragPalette((zone, zones) => this._maximizeHover?.select(zone, zones), target => {
             const active = this._maximizeHover?._active;
             if (!target || !active) {
@@ -63,7 +65,7 @@ export default class Tidy extends Extension {
             }
             this._hoverPalette.showPreview(zoneRect(Main.layoutManager.getWorkAreaForMonitor(active.monitor),
                 target.zone, this._settings.get_int('window-gap')));
-        }, {columns: 3});
+        }, {columns: 3, layoutsFor: monitor => this._layoutsFor(monitor)});
         this._lease.set('org.gnome.mutter', 'edge-tiling', new GLib.Variant('b', false));
         for (const [schema, key, owned] of [
             ['org.gnome.desktop.wm.keybindings', 'switch-to-workspace-left', '<Super><Alt>Left'],
@@ -158,6 +160,11 @@ export default class Tidy extends Extension {
         });
         this._connect(this._settings, 'changed::disable-native-tiling-shortcuts', () => this._configureNativeShortcuts());
         this._connect(this._settings, 'changed::maximize-hover-enabled', () => this._configureMaximizeHover());
+        this._connect(this._settings, 'changed::layout-customization', () => {
+            this._layoutConfig = readLayoutConfig(this._settings.get_string('layout-customization'));
+            this._dismiss();
+            if (Main.overview.visible) this._showOverviewPicker();
+        });
         this._configureNativeShortcuts();
         this._configureSuperKey();
         this._createIndicator();
@@ -252,7 +259,7 @@ export default class Tidy extends Extension {
                     if (serial === this._interactionSerial)
                         this._place(window, zone, window.get_monitor(), zones);
                 }, 180);
-            }));
+            }, this._layoutsFor(window.get_monitor())));
         } else if (['left', 'right', 'top', 'bottom'].includes(action)) {
             const target = this._tiler.directionalTarget(window, action);
             this._place(window, target.zone, target.monitor, [target.zone, ...companionZones(target.zone)], {wrap: target.wrap});
@@ -336,21 +343,16 @@ export default class Tidy extends Extension {
         const bounds = picker ? this._palette.prepare(monitor, {scale: this._pickerScale(monitor)}) : null;
         const width = this._settings.get_boolean('auto-trigger-width') ? bounds?.width :
             Math.min(this._settings.get_int('trigger-width'), area.width - 24);
-        const intent = dragIntent(Main.layoutManager.monitors[monitor], area, x, y, {
+        const geometry = Main.layoutManager.monitors[monitor];
+        const trigger = {
             height: this._settings.get_int('trigger-height'), width,
             picker, center: area.x + area.width / 2,
-        });
-        this._drag.selected = null;
-        // Once open, allow selecting every card, beyond the narrow activation
-        // strip. Physical top/side edges still take priority outside the menu.
-        if (this._palette.isOpen && this._palette.contains(x, y)) {
-            this._drag.selected = this._palette.hit(x, y);
-        } else if (intent?.type === 'tile') {
-            if (picker) this._palette.peek(monitor, {scale: this._pickerScale(monitor), width});
-            else this._palette.hidePicker();
-            this._drag.enteredAt = 0;
-            this._drag.selected = {zone: intent.zone, zones: [intent.zone, ...companionZones(intent.zone)]};
-        } else if (intent?.type === 'picker') {
+        };
+        const intent = dragIntent(geometry, area, x, y, trigger);
+        const inTrigger = inPickerTrigger(geometry, area, x, y, trigger);
+        // Opening the picker is independent of the drop target: the top gap
+        // can select maximize while the picker remains open below it.
+        if (inTrigger) {
             const now = GLib.get_monotonic_time() / 1000;
             if (!this._drag.enteredAt)
                 this._drag.enteredAt = now;
@@ -358,16 +360,22 @@ export default class Tidy extends Extension {
                 this._palette.show(monitor, {scale: this._pickerScale(monitor)});
             else if (!this._palette.isOpen)
                 this._palette.peek(monitor, {scale: this._pickerScale(monitor), width});
-            if (this._palette.isOpen)
-                this._drag.selected = this._palette.hit(x, y);
         } else {
             this._drag.enteredAt = 0;
-            if (!this._palette.contains(x, y, 16)) {
+            if (intent?.type === 'tile' || !this._palette.contains(x, y, 16)) {
                 if (picker) this._palette.peek(monitor, {scale: this._pickerScale(monitor), width});
                 else this._palette.hidePicker();
             }
         }
-        if (this._palette.isOpen && (intent?.type === 'picker' || this._palette.contains(x, y, 16))) {
+        this._drag.selected = null;
+        if (intent?.type === 'tile') {
+            this._palette.clearSelection();
+            this._drag.selected = {zone: intent.zone, zones: [intent.zone, ...companionZones(intent.zone)]};
+        } else if (this._palette.isOpen) {
+            // Every open card remains selectable beyond the activation strip.
+            this._drag.selected = this._palette.hit(x, y);
+        }
+        if (intent?.type !== 'tile' && this._palette.isOpen && (inTrigger || this._palette.contains(x, y, 16))) {
             this._tiler._animations.previewDrag(this._drag.window, x, y, area);
             // The miniature must stay beneath the choices while still following
             // the native grab. It never receives pointer or drop events.
@@ -497,6 +505,10 @@ export default class Tidy extends Extension {
         const automatic = this._settings.get_boolean('auto-picker-scale') ? this._displayConfig.scaleFor(monitor) : 1;
         return this._settings.get_int('picker-scale') / 100 * automatic *
             (overview ? this._settings.get_int('overview-picker-scale') / 100 : 1);
+    }
+
+    _layoutsFor(monitor) {
+        return pickerLayouts(this._layoutConfig, this._displayConfig.profileFor(monitor));
     }
 
     _syncOverviewSearch() {

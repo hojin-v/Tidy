@@ -88,6 +88,12 @@ func respond(_ line: String) -> [String: Any] {
         let result: Any
         switch request["op"] as? String {
         case "snapshot": result = snapshot((request["ignorePid"] as? Int32) ?? 0)
+        case "displays":
+            result = NSScreen.screens.compactMap { screen -> [String: Any]? in
+                guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+                let size = CGDisplayScreenSize(CGDirectDisplayID(number.uint32Value))
+                return ["id": number.stringValue, "inches": hypot(size.width, size.height) / 25.4]
+            }
         case "place": result = try place(request)
         case "permissions":
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: request["prompt"] as? Bool ?? false]

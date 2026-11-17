@@ -270,6 +270,19 @@ def activate():
     expected = json.loads((DEST / 'metadata.json').read_text())['version']
     if registered.get('version') != expected:
         raise RuntimeError(_('New Tidy code is installed. Please log out and log back in to apply it automatically.'))
+    # Shell exposes metadata before its asynchronous module import finishes.
+    # During that import it uses ERROR with an empty error message. Do not
+    # change enabled/disabled settings until loading has actually completed.
+    for attempt in range(50):
+        state = registered.get('state')
+        if state in (1, 2, 6):
+            break
+        if state in (3, 4, 99) and (state != 3 or registered.get('error')):
+            raise RuntimeError(_('Tidy extension error: ') + (registered.get('error') or _('Unknown error')))
+        time.sleep(0.2)
+        registered = extension_info()
+    else:
+        raise RuntimeError(_('Extension transition timed out: {uuid}', uuid=UUID))
     STATE.mkdir(parents=True, exist_ok=True)
     handover = STATE / 'handover.json'
     previous = json.loads(handover.read_text()) if handover.exists() else []
@@ -285,8 +298,8 @@ def activate():
             info = extension_info()
             if info.get('state') == 1:
                 break
-            if info.get('state') == 3:
-                raise RuntimeError(_('Tidy extension error: ') + info.get('error', _('Unknown error')))
+            if info.get('state') == 3 and info.get('error'):
+                raise RuntimeError(_('Tidy extension error: ') + info['error'])
             time.sleep(0.1)
         else:
             raise RuntimeError(_('Tidy activation failed. Restoring the previous tiling configuration.\n') + json.dumps(info, ensure_ascii=False))

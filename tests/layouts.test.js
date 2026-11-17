@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {ACTIONS, adjacentMonitor, companionZones, contains, dragIntent, directionalMonitor, LAYOUTS, monitorAt, ZONES, zoneRect} from '../lib/layouts.js';
+import {ACTIONS, adjacentMonitor, companionZones, contains, dragIntent, directionalMonitor, inPickerTrigger, LAYOUTS, monitorAt, ZONES, zoneRect} from '../lib/layouts.js';
 
 test('the picker replaces maximize with a 1:2:1 layout immediately after equal thirds', () => {
     assert.equal(LAYOUTS.length, 6);
@@ -97,11 +97,11 @@ test('actions have unique keys and accelerators and valid destinations', () => {
         assert(accelerator.startsWith('<Super><Alt>'));
 });
 
-test('only the top center activates the picker; other top and side edges snap directly', () => {
+test('the top center opens the picker below the maximize edge; side edges snap directly', () => {
     const monitor = {x: -1920, y: -300, width: 1920, height: 1080};
     const area = {x: -1920, y: -268, width: 1920, height: 1048};
     assert.deepEqual(dragIntent(monitor, area, -960, -240), {type: 'picker'});
-    assert.deepEqual(dragIntent(monitor, area, -960, -300), {type: 'picker'});
+    assert.deepEqual(dragIntent(monitor, area, -960, -300), {type: 'tile', zone: 'maximize'});
     assert.deepEqual(dragIntent(monitor, area, -1600, -290), {type: 'tile', zone: 'maximize'});
     assert.deepEqual(dragIntent(monitor, area, -100, -290), {type: 'tile', zone: 'maximize'});
     assert.equal(dragIntent(monitor, area, -1600, -220), null);
@@ -113,6 +113,23 @@ test('only the top center activates the picker; other top and side edges snap di
     assert.deepEqual(dragIntent(monitor, area, -2, 200, {picker: false}), {type: 'tile', zone: 'right'});
 });
 
+test('the whole top edge maximizes with or without a picker or top panel', () => {
+    const monitor = {x: 1600, y: -900, width: 1280, height: 900};
+    for (const panelHeight of [0, 32]) {
+        const area = {...monitor, y: monitor.y + panelHeight, height: monitor.height - panelHeight};
+        const center = area.x + area.width / 2;
+        for (const picker of [true, false]) {
+            const options = {picker, width: 1000};
+            for (const x of [monitor.x, center - 490, center, center + 490, monitor.x + monitor.width - 1]) {
+                for (const y of [monitor.y, monitor.y + 2, area.y + 12])
+                    assert.deepEqual(dragIntent(monitor, area, x, y, options), {type: 'tile', zone: 'maximize'});
+            }
+            assert.deepEqual(dragIntent(monitor, area, center, area.y + 13, options), picker ? {type: 'picker'} : null);
+            assert.equal(dragIntent(monitor, area, center, monitor.y - 1, options), null);
+        }
+    }
+});
+
 test('activation follows the rendered picker width and the work area center', () => {
     const monitor = {x: 1600, y: -200, width: 1280, height: 900};
     const area = {x: 1680, y: -168, width: 1200, height: 868};
@@ -122,6 +139,22 @@ test('activation follows the rendered picker width and the work area center', ()
     assert.deepEqual(dragIntent(monitor, area, center + 510, monitor.y + 2, {width: 1000}),
         {type: 'tile', zone: 'maximize'});
     assert.equal(dragIntent(monitor, area, center + 210, area.y + 48, {width: 400}), null);
+});
+
+test('picker activation extends to the top edge independently of its maximize drop target', () => {
+    const monitor = {x: -1280, y: -900, width: 1280, height: 900};
+    const area = {...monitor, y: -868, height: 868};
+    const center = area.x + area.width / 2;
+    const options = {width: 1000, height: 96};
+    for (const x of [center - 490, center, center + 490]) {
+        for (const y of [monitor.y, area.y + 2, area.y + 12, area.y + 48])
+            assert(inPickerTrigger(monitor, area, x, y, options));
+        assert.deepEqual(dragIntent(monitor, area, x, monitor.y, options), {type: 'tile', zone: 'maximize'});
+    }
+    assert(!inPickerTrigger(monitor, area, center + 510, area.y + 2, options));
+    assert(!inPickerTrigger(monitor, area, center, area.y + 97, options));
+    assert(!inPickerTrigger(monitor, area, center, monitor.y - 1, options));
+    assert(!inPickerTrigger(monitor, area, center, monitor.y, {...options, picker: false}));
 });
 
 test('directional monitor movement uses physical positions rather than index or wrapping', () => {

@@ -31,17 +31,22 @@ The table below describes the GNOME edition. macOS provides the six-layout picke
 | --- | --- |
 | Top layout picker | Drop a window into one of six layouts arranged in a single row. |
 | Maximize button picker | Hover over maximize or restore to open a three-column, two-row picker below the button. Can be disabled in settings. |
-| Edge snapping | Other top edges maximize; left and right edges tile halves. |
+| Edge snapping | The very top edge maximizes, including above the picker; left and right edges tile halves. |
 | Overview integration | Press Super to open window overview and the single-row picker together. The picker is hidden in the Super+A application grid. |
 | Custom shortcuts | Use Super+Alt for halves, quarters, thirds and two-thirds; customize the bindings in settings. |
 | Multiple monitors | Repeat an arrow shortcut to move to the monitor in that direction, including above and below. Picker size adapts to each monitor. |
 | Linked resizing | Drag shared boundaries to resize adjacent tiled windows together. Enabled by default. |
 | Optional snap assist | Choose live window previews with titles inside empty regions. Multiple windows of the same app appear separately. Disabled by default. |
 | Size and spacing | Adjust picker sizes and window gaps, including a separate overview picker size. |
+| Optional layout customization | Choose visible layouts and their order, set automatic or manual per-monitor counts, and create layouts on a grid. Off by default; the original six layouts stay unchanged. |
 
 The 100% picker size now matches the previous 115% size. Saved sizes are converted to the new reference. Top/bottom and maximize cards are removed, and a **¼ · ½ · ¼** layout sits immediately to the right of equal thirds. Maximize shortcuts and top-edge maximization remain available. Automatic sizing preserves the 16-inch built-in reference; on a 32-inch external monitor, the new 100% matches approximately 80% of the previous automatic size.
 
 The maximize button picker waits about 350 milliseconds before opening. Click a cell to arrange that window, move away or press Esc to dismiss. It uses actual accessibility button information and supports English and Korean maximize/restore labels, including Brave’s Korean restore control and nested titlebar containers; custom titlebars that do not expose these controls are skipped. The option defaults to on and is independent of top-edge dragging.
+
+Optional customization is available under **Settings → Layout customization**. It defaults to off and preserves the original six layouts, order and size. Enable it to select and reorder layouts, choose all/manual/automatic counts, and override counts or physical inches per monitor. Automatic counts consider physical size, usable logical resolution and orientation; they never exceed the number of selected layouts.
+
+Use **Create grid layout** to draw rectangular regions on a grid of up to 12 rows and columns. Click a region to remove it, use Undo or Fill remaining cells, then name and save the completed layout. Regions must cover the grid without overlap, with at most 24 regions per layout. Custom layouts can be edited or deleted, and disabling customization preserves them for later use.
 
 ## Platform Support
 
@@ -107,6 +112,8 @@ Super and overview integration below are GNOME features. On macOS, use the menu 
 1. Grab a window by its title bar. A thin hint appears at the top of the monitor.
 2. Drag into that area to reveal the layouts and shrink the window into a small preview. Move the pointer onto the desired layout cell.
 3. Release to tile the window. Release over empty space to cancel.
+
+The picker stays open throughout its top-center activation area, including at the very top edge. The gap above the picker previews maximization; release there to maximize. Move down onto a layout cell to select it without reopening the picker.
 
 Press **Super** to open window overview and the single-row layout picker together. **Super+A** hides the picker and previews while the application grid is open; returning to window overview restores them. Drag a window preview into a cell, or click a cell to place the previously focused window. Search appears when you type.
 

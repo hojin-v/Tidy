@@ -1,3 +1,4 @@
+import {mountLayoutSettings} from './layout-editor.js';
 const mode = new URLSearchParams(location.search).get('mode');
 const root = document.querySelector('#app');
 document.body.className = mode;
@@ -14,14 +15,18 @@ else {
         return node;
     };
     if (mode === 'picker') {
+        let observer;
+        const render = current => {
+        observer?.disconnect(); root.replaceChildren();
         root.append(element('div', text('Choose a layout · Esc to close', '배치를 고르세요 · Esc로 닫기'), 'hint'));
         const layouts = element('div', '', 'layouts');
-        for (const layout of state.layouts) {
+        layouts.style.gridTemplateColumns = `repeat(${Math.min(6, current.layouts.length)}, minmax(0, 1fr))`;
+        for (const layout of current.layouts) {
             const card = element('div');
             card.append(element('div', state.labels[layout.name] ?? layout.name, 'layout-label'));
             const diagram = element('div', '', 'diagram');
             for (const zone of layout.zones) {
-                const [x, y, width, height] = state.zones[zone];
+                const [x, y, width, height] = current.zones[zone];
                 const button = element('button', '', 'zone');
                 button.dataset.zone = zone;
                 button.setAttribute('aria-label', `${state.labels[layout.name] ?? layout.name}: ${zone}`);
@@ -40,7 +45,10 @@ else {
         // Prepare hit regions before the picker is shown; a hidden window may
         // not receive its first ResizeObserver notification until it paints.
         regions();
-        new ResizeObserver(regions).observe(root);
+        observer = new ResizeObserver(regions); observer.observe(root);
+        };
+        render(state);
+        window.tidy.changed(async () => render(await window.tidy.state()));
         window.tidy.hover(zone => document.querySelectorAll('.zone').forEach(node => node.classList.toggle('selected', node.dataset.zone === zone)));
         document.addEventListener('keydown', event => { if (event.key === 'Escape') window.tidy.close(); });
     } else {
@@ -89,6 +97,7 @@ else {
             shortcuts[action.id] = input;
             label.append(input); root.append(label);
         }
+        const layoutSettings = mountLayoutSettings(root, state.settings.layoutConfig, state.monitors, text, element, state.labels);
         const buttons = element('div', '', 'buttons');
         const save = element('button', text('Save', '저장'));
         save.onclick = async () => {
@@ -96,6 +105,7 @@ else {
                 save.disabled = true;
                 await window.tidy.save({gap: Number(fields.gap.value), dragPicker: fields.dragPicker.checked,
                     edgeSnap: fields.edgeSnap.checked, openAtLogin: fields.openAtLogin.checked,
+                    layoutConfig: layoutSettings.value(),
                     shortcuts: Object.fromEntries(Object.entries(shortcuts).map(([key, input]) => [key, input.value.trim()]))});
                 message.textContent = text('Saved.', '저장했습니다.');
             } catch (error) { message.textContent = error.message; }
@@ -104,6 +114,7 @@ else {
         };
         const reset = element('button', text('Restore defaults', '기본값 불러오기'));
         reset.onclick = () => {
+            layoutSettings.reset();
             for (const [key, input] of Object.entries(fields)) {
                 if (input.type === 'checkbox') input.checked = state.defaults[key];
                 else input.value = state.defaults[key];

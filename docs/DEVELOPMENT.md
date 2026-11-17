@@ -27,11 +27,14 @@ npm 배포 이름은 `@hnode/tidy`이고 실행 파일은 `bin/tidy.js`입니다
 ```bash
 GSETTINGS_BACKEND=memory GSETTINGS_SCHEMA_DIR="$PWD/schemas" gjs -m tests/lease-smoke.js
 /usr/bin/python3 scripts/test-shell.py
+/usr/bin/python3 scripts/test-shell.py --startup-only
 /usr/bin/python3 scripts/test-shell.py --migration-only
 TIDY_TEST_LEGACY_UUID=tidy@hnode.dev /usr/bin/python3 scripts/test-shell.py --migration-only
 ```
 
 Shell 통합 테스트는 GNOME 50의 `gnome-shell-test-tool`과 가상 모니터를 지원하는 그래픽 환경이 필요합니다. 별도 D-Bus, 런타임 디렉터리, 설정 저장소와 헤드리스 Wayland 세션에서 동작합니다.
+
+`--startup-only`는 테스트용 확장의 모듈 읽기를 지연하고 그 도중 실제 `apply-update`를 실행합니다. 로그인 도구가 GNOME의 오류 내용 없는 임시 `ERROR` 상태를 기다리고, 읽기가 끝난 뒤 활성화와 예약 파일 정리를 완료하는지 확인합니다. 지연 코드는 임시 테스트 ZIP에만 추가합니다.
 
 Ubuntu Dock이 설치된 환경에서는 `TIDY_TEST_UBUNTU_DOCK=1 /usr/bin/python3 scripts/test-shell.py`로 Tidy 활성화 후 앱 표시 버튼이 교체되는 경우도 확인합니다. 선택기는 교체된 버튼과 관계없이 Super+A 앱 목록에서 숨겨져야 합니다.
 

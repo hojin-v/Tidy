@@ -2,7 +2,8 @@ import {app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, screen, 
 import {existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {ACTIONS, contains, dragIntent, LAYOUTS, ZONES} from '../lib/layouts.js';
+import {ACTIONS, contains, dragIntent, inPickerTrigger, zoneParts} from '../lib/layouts.js';
+import {layoutCatalog, pickerLayouts} from '../lib/layoutConfig.js';
 import {createTranslator} from '../lib/i18nCore.js';
 import {defaultSettings, DragTracker, TilingController, validateSettings} from './core.js';
 import {desktopPaths} from './manage.js';
@@ -47,11 +48,17 @@ let requestedSettings = false;
 let readyForUI = false;
 let lastHeartbeat = 0;
 let shutdownComplete = false;
+let displaySizes = new Map();
+let pickerLayoutSignature = '';
 const controller = new TilingController();
 const drag = new DragTracker();
 const settingsFile = join(configDirectory, 'settings.json');
 const statusFile = join(base, 'status.json');
 const monitors = () => screen.getAllDisplays().map(display => ({...display.bounds, id: display.id, workArea: display.workArea}));
+const layoutMonitor = display => ({...display.bounds, id: String(display.id), workArea: display.workArea,
+    inches: displaySizes.get(String(display.id)) ?? 0});
+const layoutsFor = display => pickerLayouts(settings.layoutConfig, layoutMonitor(display));
+const pickerDisplayInfo = () => screen.getAllDisplays().find(display => display.id === pickerDisplay) ?? screen.getPrimaryDisplay();
 
 function report(error) {
     lastError = error.message;
@@ -87,6 +94,14 @@ async function start() {
         catch (error) { lastError = error.message; }
     }
     bridge = new NativeBridge(join(directory, 'native'));
+    const refreshDisplays = async () => {
+        try { displaySizes = new Map((await bridge.request('displays')).map(display => [display.id, display.inches])); }
+        catch { displaySizes = new Map(); }
+    };
+    await refreshDisplays();
+    screen.on('display-added', refreshDisplays);
+    screen.on('display-removed', () => { hidePicker(); refreshDisplays(); });
+    screen.on('display-metrics-changed', () => { hidePicker(); refreshDisplays(); });
     trusted = (await bridge.request('permissions', {prompt: false})).trusted;
     const bitmap = Buffer.alloc(24 * 24 * 4);
     for (let y = 4; y < 20; y++) {
@@ -105,10 +120,12 @@ async function start() {
     updateTray();
     ipcMain.handle('tidy:state', event => {
         checkSender(event);
-        return {settings, defaults: defaultSettings(), layouts: LAYOUTS, zones: ZONES,
+        const layouts = layoutsFor(pickerDisplayInfo());
+        return {settings, defaults: defaultSettings(), layouts,
+            zones: Object.fromEntries(layouts.flatMap(layout => layout.zones.map(zone => [zone, zoneParts(zone)]))),
+            catalog: layoutCatalog(settings.layoutConfig), monitors: screen.getAllDisplays().map(layoutMonitor),
             actions: ACTIONS.map(([id, title]) => ({id, title: translate(title)})), trusted, shortcutFailures, lastError,
-            labels: Object.fromEntries(['Tidy Settings', 'Settings and shortcuts…', 'Halves', 'Wide', 'Focus', 'Three columns',
-                'Wide center', 'Four quarters'].map(text => [text, translate(text)])),
+            labels: Object.fromEntries(Object.keys(catalogs.ko).map(text => [text, translate(text)])),
             language: app.getLocale().startsWith('ko') ? 'ko' : 'en'};
     });
     ipcMain.handle('tidy:save', (event, value) => {
@@ -130,6 +147,7 @@ async function start() {
             throw error;
         }
         settings = next;
+        hidePicker();
         lastError = '';
         return true;
     });
@@ -142,13 +160,13 @@ async function start() {
         checkSender(event, picker);
         const target = pickerTarget;
         const displayId = pickerDisplay;
-        if (Object.hasOwn(ZONES, zone) && target)
+        if (layoutsFor(pickerDisplayInfo()).some(layout => layout.zones.includes(zone)) && target)
             enqueue(() => execute(zone, target, displayId));
         hidePicker();
     });
     ipcMain.on('tidy:regions', (event, regions) => {
         checkSender(event, picker);
-        if (Array.isArray(regions)) hitRegions = regions.filter(region => Object.hasOwn(ZONES, region.zone) &&
+        if (Array.isArray(regions)) hitRegions = regions.filter(region => zoneParts(region.zone) &&
             ['x', 'y', 'width', 'height'].every(key => Number.isFinite(region[key])));
     });
     ipcMain.on('tidy:close', event => { checkSender(event, picker); hidePicker(); });
@@ -211,6 +229,11 @@ async function showPicker(target, dragging, displayId = null) {
     const displays = screen.getAllDisplays();
     const display = displays.find(item => item.id === displayId) ?? screen.getDisplayMatching(target.rect);
     const area = display.workArea;
+    pickerTarget = target;
+    pickerDisplay = display.id;
+    dragMode = dragging;
+    const layouts = layoutsFor(display);
+    const signature = JSON.stringify(layouts);
     if (!picker) {
         picker = new BrowserWindow({...windowOptions(), width: 820, height: 142, frame: false, resizable: false,
             alwaysOnTop: true, skipTaskbar: true, focusable: !dragging, roundedCorners: true});
@@ -218,12 +241,15 @@ async function showPicker(target, dragging, displayId = null) {
         picker.on('blur', () => { if (!dragMode) hidePicker(); });
         picker.on('closed', () => { picker = null; });
         await picker.loadFile(join(directory, 'index.html'), {query: {mode: 'picker'}});
+        pickerLayoutSignature = signature;
     }
-    pickerTarget = target;
-    pickerDisplay = display.id;
-    dragMode = dragging;
-    const width = Math.min(820, area.width);
-    picker.setBounds({x: Math.round(area.x + (area.width - width) / 2), y: area.y + 12, width, height: Math.min(142, area.height)});
+    if (signature !== pickerLayoutSignature) {
+        hitRegions = []; pickerLayoutSignature = signature;
+        picker.webContents.send('changed');
+    }
+    const width = Math.min(settings.layoutConfig.enabled ? Math.min(6, layouts.length) * 132 + 28 : 820, area.width);
+    const height = settings.layoutConfig.enabled ? Math.ceil(layouts.length / 6) * 91 + 51 : 142;
+    picker.setBounds({x: Math.round(area.x + (area.width - width) / 2), y: area.y + 12, width, height: Math.min(height, area.height)});
     picker.setFocusable(!dragging);
     picker.setIgnoreMouseEvents(dragging);
     if (dragging) picker.showInactive();
@@ -269,20 +295,23 @@ async function poll() {
         const pointer = screen.getCursorScreenPoint();
         if (event?.type === 'drag' && !preferences?.isFocused()) {
             const display = screen.getDisplayNearestPoint(pointer);
-            let intent = dragIntent(display.bounds, display.workArea, pointer.x, pointer.y, {picker: settings.dragPicker});
-            if (picker?.isVisible() && dragMode && pickerDisplay === display.id && contains(picker.getBounds(), pointer.x, pointer.y))
-                intent = {type: 'picker'};
-            if (intent?.type === 'picker' && settings.dragPicker) {
+            const trigger = {picker: settings.dragPicker};
+            const intent = dragIntent(display.bounds, display.workArea, pointer.x, pointer.y, trigger);
+            const inTrigger = inPickerTrigger(display.bounds, display.workArea, pointer.x, pointer.y, trigger);
+            const overPicker = picker?.isVisible() && dragMode && pickerDisplay === display.id &&
+                contains(picker.getBounds(), pointer.x, pointer.y);
+            if (settings.dragPicker && (inTrigger || (overPicker && intent?.type !== 'tile'))) {
                 await showPicker(event.window, true, display.id);
                 const bounds = picker.getBounds();
-                const hit = hitRegions.find(region => contains(region, pointer.x - bounds.x, pointer.y - bounds.y));
+                const hit = intent?.type === 'tile' ? null :
+                    hitRegions.find(region => contains(region, pointer.x - bounds.x, pointer.y - bounds.y));
                 selection = hit ? {zone: hit.zone, window: event.window, displayId: display.id} : null;
                 picker.webContents.send('hover', hit?.zone ?? null);
             } else {
                 hidePicker();
-                if (intent?.type === 'tile' && settings.edgeSnap)
-                    selection = {zone: intent.zone, window: event.window, displayId: display.id};
             }
+            if (intent?.type === 'tile' && settings.edgeSnap)
+                selection = {zone: intent.zone, window: event.window, displayId: display.id};
             if (selection) {
                 const list = monitors();
                 const plan = controller.plan(selection.window, selection.zone, list, settings.gap,

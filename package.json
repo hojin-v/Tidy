@@ -1,6 +1,6 @@
 {
   "name": "@hnode/tidy",
-  "version": "0.20.2",
+  "version": "0.21.0",
   "description": "Window tiling for GNOME and macOS with a layout picker, custom shortcuts and multi-monitor support",
   "type": "module",
   "bin": {
@@ -16,6 +16,7 @@
     "desktop/package-lock.json",
     "desktop/native/*.swift",
     "lib/layouts.js",
+    "lib/layoutConfig.js",
     "lib/i18nCore.js",
     "lib/translations.json",
     "metadata.json",
