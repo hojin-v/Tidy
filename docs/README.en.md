@@ -1,3 +1,5 @@
+<img src="../assets/icon.png" alt="Tidy" width="72">
+
 # Tidy
 
 [한국어](../README.md) · [English](README.en.md)
